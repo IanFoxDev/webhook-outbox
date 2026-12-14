@@ -20,6 +20,9 @@ schema or the configuration; such changes are marked **BREAKING**.
   webhook. `-keep 0` drops the old secret at once. Migration 0003 adds
   `webhook_endpoints.previous_secret` and `previous_secret_until`. See
   [docs/schema.md](docs/schema.md#rotating-a-secret).
+- `examples/shop`: a `throttled` endpoint (429 with `Retry-After`), a `crowded` one
+  that takes a burst of 12 orders while another endpoint is served, and a secret
+  rotation with `endpoints rotate` in the end-to-end test.
 
 ### Fixed
 

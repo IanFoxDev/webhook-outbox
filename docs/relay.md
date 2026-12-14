@@ -48,7 +48,8 @@ exits, so a stop takes up to `RELAY_TIMEOUT`.
 
 For a 429 or 503 response, a valid `Retry-After` value in seconds or HTTP-date
 format can delay the next attempt further. The header's delay is capped at the
-longest pause in the schedule. The attempt's error field records the header.
+longest pause in the schedule. The attempt's error field records the header. The
+`throttled` endpoint of [examples/shop](../examples/shop) shows it.
 
 A redirect is not followed: it counts as a failed attempt with its status code, and
 the endpoint's URL should be updated.
@@ -114,7 +115,8 @@ example when the receivers are your own services in the same network.
   over all relays, and the other endpoints get the rest. Its own deliveries wait for a
   free slot, which shows in `delivery_lag`. A relay claims only as many deliveries as
   it has free slots, so a claimed delivery is sent at once. See
-  [ADR 0002](adr/0002-requests-in-flight-are-limited-per-endpoint.md).
+  [ADR 0002](adr/0002-requests-in-flight-are-limited-per-endpoint.md), and the
+  `crowded` endpoint of [examples/shop](../examples/shop) for a burst.
 - **Endpoints added later** get only messages dispatched after they were added.
   **Disabled endpoints** get no new deliveries; their pending ones wait and go out after
   `endpoints enable`.

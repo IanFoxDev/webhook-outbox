@@ -46,7 +46,8 @@ curl localhost:8001/log
 ```
 
 A shop, the relay, and a receiver whose endpoints answer slowly, fail twice and
-recover, hang, stay down or answer 410. `docker compose run --rm --build e2e` checks
+recover, hang, stay down, answer 410, answer 429 with `Retry-After`, or slow down
+under a burst. `docker compose run --rm --build e2e` checks
 all of them; [examples/shop](examples/shop) explains what you see.
 
 ## What the relay does

@@ -3,13 +3,14 @@
 A shop in plain PHP queues `order.placed` in the transaction that creates the order.
 The relay from this repository delivers it to a receiver whose endpoints behave the
 way real ones do: answer at once, answer slowly, fail twice and recover, hang, stay
-down, or say the endpoint is gone.
+down, say the endpoint is gone, ask the sender to back off, or slow down under a burst.
 
 | Service | What it is | Port on the host |
 |---|---|---|
 | `shop` | `POST /orders` with `customer` and `total`, see [shop/index.php](shop/index.php) | 8000 |
 | `receiver` | one endpoint per scenario, checks every signature, `GET /log`, see [receiver/index.php](receiver/index.php) | 8001 |
 | `hang` | the same receiver for `/timeout` only, so a hanging request does not hold up the others | |
+| `crowd` | the same receiver for `/crowded` only | |
 | `relay` | built from [../../relay](../../relay), `/metrics` | 8080 |
 | `postgres` | the shop's database with the `webhook_` tables and `orders` | |
 
@@ -24,9 +25,18 @@ what happens to its webhook:
 | `timeout` | nothing within the relay's 2 second timeout | failed, 3 attempts |
 | `down` | 500 every time | failed, 3 attempts |
 | `gone` | 410 | endpoint disabled, delivery waits for `endpoints enable` |
+| `throttled` | 429 with `Retry-After: 3`, then 200 | succeeded, 2 attempts, 3 seconds apart instead of 1 |
+| `crowded` | 200 after half a second | succeeded; never more than 2 requests at once |
 
-The relay here retries after 1 second and again after 1 second (`RELAY_RETRY_SCHEDULE=1s,1s`),
+The relay here retries after 1 second and again after 3 seconds (`RELAY_RETRY_SCHEDULE=1s,3s`),
 so a run takes seconds. The default schedule spreads 8 attempts over about 28 hours.
+The longest pause also caps `Retry-After`, which is why the second one is 3 seconds.
+
+The relay also has fewer request slots than by default: 4 in all and 2 per endpoint
+(`RELAY_CONCURRENCY=4`, `RELAY_ENDPOINT_CONCURRENCY=2`). The test sends 12 orders for
+`crowded` and then one for `ok`. Without the limit per endpoint the burst would take
+all 4 slots, and the `ok` webhook would wait behind all 12, since the relay takes due
+deliveries oldest first. With it, `ok` goes out in the next round.
 
 ## Run
 
@@ -36,16 +46,21 @@ docker compose run --rm --build e2e
 ```
 
 [tests/e2e.php](tests/e2e.php) places one order per customer and one checkout that
-fails after the insert, then checks the receiver's log against `webhook_attempts`:
+fails after the insert, then checks the receiver's log against `webhook_attempts`.
+Then it sends the burst for `crowded`, and last it rotates the secret of `ep_ok` with
+the relay's CLI, the way an operator would:
 
 ```
 ok   failed checkout left no order and no message
 ok   every delivery settled within 30 seconds
 ok   receiver verified the signature of every request
-ok   every request carried the message id from send() as webhook-id
 ok   flaky: 500, 500, then 200
-ok   timeout: three attempts without a response, failed
 ok   gone: endpoint disabled for the 410
+ok   throttled: waited 3.2s as Retry-After asked, not the 1s of the schedule
+ok   crowded: at most 2 requests at once (saw 2)
+ok   ok: sent while the burst for crowded still waited
+ok   rotate: two signatures, receiver verified with the old secret
+ok   rotate: receiver verified with the new secret
 ...
 all checks passed
 ```
@@ -68,6 +83,15 @@ ID          CUSTOMER  URL                           TYPES         STATUS
 ep_ok       ok        http://receiver:8000/ok       order.placed  enabled
 ...
 ep_gone     gone      http://receiver:8000/gone     order.placed  disabled: the endpoint answered 410 Gone
+```
+
+Rotating a secret by hand. For an hour the relay signs with both secrets, so the
+receiver keeps working with the old one until it is given the new one:
+
+```bash
+docker compose run --rm relay endpoints rotate ep_ok -keep 1h
+curl -X POST localhost:8000/orders -d customer=ok -d total=2500
+curl localhost:8001/log   # "signatures":2, "verified":true
 ```
 
 A checkout with `-d fail=1` throws after `send()`, the way a timed out payment call

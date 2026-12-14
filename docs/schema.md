@@ -62,4 +62,5 @@ old secret signs until 2026-11-30T10:00:00Z
 `list` shows `old secret until ...` while the window is open. If the secret leaked, use
 `-keep 0`: the old one stops signing at once, and the receiver rejects requests until
 it has the new secret. Rotating again within the window drops the oldest secret; only
-the one before the last rotation keeps signing.
+the one before the last rotation keeps signing. The end-to-end test of
+[examples/shop](../examples/shop) rotates a secret and checks both steps.
