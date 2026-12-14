@@ -64,3 +64,15 @@ old secret signs until 2026-11-30T10:00:00Z
 it has the new secret. Rotating again within the window drops the oldest secret; only
 the one before the last rotation keeps signing. The end-to-end test of
 [examples/shop](../examples/shop) rotates a secret and checks both steps.
+
+## Upgrading from 0.1
+
+0.2 adds columns and indexes, nothing is renamed or dropped. With `migrate`, run it
+with the 0.2 image before starting 0.2 relays. With your own migration tool, apply
+[0002_endpoint_limit.sql](../relay/internal/schema/migrations/0002_endpoint_limit.sql)
+and [0003_secret_rotation.sql](../relay/internal/schema/migrations/0003_secret_rotation.sql);
+on a large `webhook_deliveries` you may want `CREATE INDEX CONCURRENTLY` for the two
+indexes, since the plain form blocks inserts while it builds.
+
+Upgrade all relays together. A 0.1 relay runs on the new schema but does not set
+`leased_until`, so its requests are not counted against `RELAY_ENDPOINT_CONCURRENCY`.

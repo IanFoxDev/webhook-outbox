@@ -57,6 +57,9 @@ all of them; [examples/shop](examples/shop) explains what you see.
   `endpoints rotate` changes a secret without downtime: for a day both sign.
 - Retries a failure 7 times over about 28 hours, then marks the delivery failed.
   Every attempt is a row: status code, duration, error, the start of the response.
+- Sends at most 4 requests at once to one endpoint, over all relays, so a slow
+  customer does not hold up the others. Waits as long as `Retry-After` asks on a 429
+  or 503, up to the longest pause of the schedule.
 - Disables an endpoint that answers 410, or that has not taken a webhook for 5 days.
 - Refuses to connect to loopback, private and cloud metadata addresses, checked after
   DNS, because endpoint URLs come from customers.

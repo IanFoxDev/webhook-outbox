@@ -7,6 +7,11 @@ schema or the configuration; such changes are marked **BREAKING**.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
+Upgrading from 0.1: run `migrate` with the 0.2 image, then replace all relays. See
+[docs/schema.md](docs/schema.md#upgrading-from-01).
+
 ### Added
 
 - `RELAY_ENDPOINT_CONCURRENCY` (4 by default, `0` for no limit): requests in flight to
@@ -60,5 +65,6 @@ schema or the configuration; such changes are marked **BREAKING**.
   relay, and a receiver with endpoints that answer slowly, fail, hang or are gone,
   checked end to end in CI.
 
-[Unreleased]: https://github.com/IanFoxDev/webhook-outbox/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/IanFoxDev/webhook-outbox/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/IanFoxDev/webhook-outbox/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/IanFoxDev/webhook-outbox/releases/tag/v0.1.0
