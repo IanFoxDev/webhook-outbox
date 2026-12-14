@@ -22,6 +22,7 @@ services:
     build: &php
       context: ../..
       dockerfile: examples/shop/php.Dockerfile
+      target: app
     command: ["php", "/app/shop/setup.php"]
     environment: &db
       DATABASE_DSN: pgsql:host=postgres;dbname=shop;user=shop;password=shop
@@ -71,6 +72,19 @@ services:
       setup:
         condition: service_completed_successfully
 
+  # Another copy for /crowded, an endpoint that is slow under load, so its requests
+  # do not take the workers of the others.
+  crowd:
+    build: *php
+    command: ["php", "-S", "0.0.0.0:8000", "/app/receiver/index.php"]
+    environment:
+      PHP_CLI_SERVER_WORKERS: 4
+    volumes: [secrets:/secrets:ro]
+    healthcheck: *http
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
   relay:
     build: ../../relay
     command: ["run"]
@@ -81,7 +95,12 @@ services:
       # Short, so a run of the example takes seconds rather than days.
       RELAY_POLL_INTERVAL: 200ms
       RELAY_TIMEOUT: 2s
-      RELAY_RETRY_SCHEDULE: 1s,1s
+      # The longest pause also caps Retry-After, so /throttled can ask for 3 seconds.
+      RELAY_RETRY_SCHEDULE: 1s,3s
+      # Fewer than the defaults (16 and 4), so 12 orders for /crowded would fill every
+      # slot without the limit per endpoint.
+      RELAY_CONCURRENCY: 4
+      RELAY_ENDPOINT_CONCURRENCY: 2
     ports: ["${RELAY_PORT:-8080}:8080"]
     healthcheck:
       test: ["CMD", "/webhook-outbox-relay", "healthcheck"]
@@ -92,13 +111,24 @@ services:
         condition: service_healthy
       hang:
         condition: service_healthy
+      crowd:
+        condition: service_healthy
 
   # docker compose run --rm e2e: places orders and checks what each endpoint got.
   e2e:
-    build: *php
+    build:
+      <<: *php
+      target: e2e
+      additional_contexts:
+        relay: service:relay
     profiles: [test]
     command: ["php", "/app/tests/e2e.php"]
-    environment: *db
+    environment:
+      <<: *db
+      # For webhook-outbox-relay endpoints rotate.
+      DATABASE_URL: postgres://shop:shop@postgres:5432/shop
+    # Read-write: after the rotation the test hands the receiver the new secret.
+    volumes: [secrets:/secrets]
     depends_on:
       relay:
         condition: service_healthy

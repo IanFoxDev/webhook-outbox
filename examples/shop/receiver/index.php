@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 // A customer's receiver. Each path is one way an endpoint behaves:
 //
-//   /ok       answers 200
-//   /slow     answers 200 after 1 second, inside the relay's timeout
-//   /flaky    answers 500 to the first two attempts of a message, then 200
-//   /timeout  answers after 5 seconds, past the relay's timeout
-//   /down     always answers 500
-//   /gone     answers 410: the customer removed the endpoint
+//   /ok        answers 200
+//   /slow      answers 200 after 1 second, inside the relay's timeout
+//   /flaky     answers 500 to the first two attempts of a message, then 200
+//   /timeout   answers after 5 seconds, past the relay's timeout
+//   /down      always answers 500
+//   /gone      answers 410: the customer removed the endpoint
+//   /throttled answers 429 with Retry-After: 3 to the first attempt of a message, then 200
+//   /crowded   answers 200 after half a second; served by its own copy, see compose.yaml
 //
 // Every request is checked with Webhook::verify() and logged; GET /log returns the log.
 
@@ -43,7 +45,13 @@ if (!isset($secrets[$path])) {
 
 $body = (string) file_get_contents('php://input');
 $headers = getallheaders();
-$entry = ['scenario' => $path, 'id' => $headers['Webhook-Id'] ?? $headers['webhook-id'] ?? null];
+$started = microtime(true);
+$entry = [
+    'scenario' => $path,
+    'id' => $headers['Webhook-Id'] ?? $headers['webhook-id'] ?? null,
+    // Two while the endpoint's secret rotates: the new one and the old one.
+    'signatures' => count(preg_split('/\s+/', trim((string) ($headers['Webhook-Signature'] ?? $headers['webhook-signature'] ?? '')), -1, PREG_SPLIT_NO_EMPTY)),
+];
 try {
     $entry['event'] = (new Webhook($secrets[$path]))->verify($body, $headers);
     $entry['verified'] = true;
@@ -55,11 +63,13 @@ try {
 match ($path) {
     'slow' => sleep(1),
     'timeout' => sleep(5),
+    'crowded' => usleep(500_000),
     default => null,
 };
 $status = match ($path) {
-    'ok', 'slow', 'timeout' => 200,
+    'ok', 'slow', 'timeout', 'crowded' => 200,
     'flaky' => attempt((string) $entry['id']) <= 2 ? 500 : 200,
+    'throttled' => attempt((string) $entry['id']) === 1 ? 429 : 200,
     'down' => 500,
     'gone' => 410,
 };
@@ -67,9 +77,14 @@ if (!$entry['verified']) {
     $status = 400;
 }
 $entry['status'] = $status;
+$entry['started'] = $started;
+$entry['finished'] = microtime(true);
 file_put_contents(LOG, json_encode($entry, JSON_THROW_ON_ERROR)."\n", FILE_APPEND | LOCK_EX);
 
 http_response_code($status);
+if ($status === 429) {
+    header('Retry-After: 3');
+}
 echo $status < 300 ? "thanks\n" : "no\n";
 
 // attempt counts the requests seen for one message id, across server workers.
